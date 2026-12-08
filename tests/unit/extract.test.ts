@@ -4498,6 +4498,88 @@ describe('extract', () => {
     }
   })
 
+  it('resolves a star re-export when its target is extracted before the barrel', () => {
+    const root = createTempRoot()
+    try {
+      const sharedDir = join(root, 'shared')
+      mkdirSync(sharedDir, { recursive: true })
+
+      const authPath = join(sharedDir, 'auth.ts')
+      const indexPath = join(sharedDir, 'index.ts')
+      const loginPath = join(root, 'login.ts')
+
+      writeFileSync(authPath, ['export function createSession(userId: string) {', '  return `${userId}-session`', '}'].join('\n'), 'utf8')
+      writeFileSync(indexPath, "export * from './auth.js'\n", 'utf8')
+      writeFileSync(
+        loginPath,
+        [
+          "import { createSession } from './shared/index.js'",
+          '',
+          'export function loginUser(userId: string) {',
+          '  return createSession(userId)',
+          '}',
+        ].join('\n'),
+        'utf8',
+      )
+
+      const result = extract([authPath, indexPath, loginPath])
+      const createSessionId = result.nodes.find((node) => node.label === 'createSession()' && node.source_file === authPath)?.id
+      const loginUserId = result.nodes.find((node) => node.label === 'loginUser()')?.id
+
+      expect(createSessionId).toBeTruthy()
+      expect(loginUserId).toBeTruthy()
+      expect(result.edges.some((edge) => edge.source === loginUserId && edge.target === createSessionId && edge.relation === 'calls')).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('resolves a named re-export through a cycle that is extracted before its importer', () => {
+    const root = createTempRoot()
+    try {
+      const sharedDir = join(root, 'shared')
+      mkdirSync(sharedDir, { recursive: true })
+
+      const indexPath = join(sharedDir, 'index.ts')
+      const bridgePath = join(sharedDir, 'bridge.ts')
+      const loginPath = join(root, 'login.ts')
+
+      writeFileSync(
+        indexPath,
+        [
+          "export * from './bridge.js'",
+          '',
+          'export function createSession(userId: string) {',
+          '  return `${userId}-session`',
+          '}',
+        ].join('\n'),
+        'utf8',
+      )
+      writeFileSync(bridgePath, "export { createSession as openSession } from './index.js'\n", 'utf8')
+      writeFileSync(
+        loginPath,
+        [
+          "import { openSession } from './shared/bridge.js'",
+          '',
+          'export function loginUser(userId: string) {',
+          '  return openSession(userId)',
+          '}',
+        ].join('\n'),
+        'utf8',
+      )
+
+      const result = extract([indexPath, bridgePath, loginPath])
+      const createSessionId = result.nodes.find((node) => node.label === 'createSession()' && node.source_file === indexPath)?.id
+      const loginUserId = result.nodes.find((node) => node.label === 'loginUser()')?.id
+
+      expect(createSessionId).toBeTruthy()
+      expect(loginUserId).toBeTruthy()
+      expect(result.edges.some((edge) => edge.source === loginUserId && edge.target === createSessionId && edge.relation === 'calls')).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('stitches relative js/ts imports during incremental extraction when the shared target is only present in context nodes', () => {
     const root = createTempRoot()
     try {

@@ -55,10 +55,11 @@ interface FastApiOwnerContext {
 }
 
 interface JsExportDefinition {
-  localBindings: Map<string, string>
-  importedBindings: Map<string, { importedName: string; targetFilePath: string }>
-  namedReexports: Array<{ exportName: string; importedName: string; targetFilePath: string }>
-  starReexports: string[]
+  readonly localBindings: ReadonlyMap<string, string>
+  readonly importedBindings: ReadonlyMap<string, { importedName: string; targetFilePath: string }>
+  readonly namedReexports: ReadonlyArray<{ exportName: string; importedName: string; targetFilePath: string }>
+  readonly starReexports: readonly string[]
+  readonly dependencies: readonly string[]
 }
 
 const JS_TS_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'] as const
@@ -207,10 +208,190 @@ function resolveJsImportTarget(
   return knownFiles.has(resolvedFilePath) ? resolvedFilePath : null
 }
 
+function parseJsExportDefinition(
+  resolvedTargetPath: string,
+  knownFiles: ReadonlySet<string>,
+  compilerOptionsCache: Map<string, ts.CompilerOptions | null>,
+): JsExportDefinition {
+  const definition = {
+    localBindings: new Map<string, string>(),
+    importedBindings: new Map<string, { importedName: string; targetFilePath: string }>(),
+    namedReexports: [] as Array<{ exportName: string; importedName: string; targetFilePath: string }>,
+    starReexports: [] as string[],
+    dependencies: [] as string[],
+  }
+
+  let sourceText: string
+  try {
+    sourceText = readFileSync(resolvedTargetPath, 'utf8')
+  } catch {
+    return definition
+  }
+
+  const sourceFile = ts.createSourceFile(
+    resolvedTargetPath,
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKindForPath(resolvedTargetPath),
+  )
+  const fileStem = fileStemForPath(resolvedTargetPath)
+  const record = (exportName: string | undefined, targetName: string | undefined = exportName): void => {
+    if (exportName && targetName) {
+      definition.localBindings.set(exportName, _makeId(fileStem, targetName))
+    }
+  }
+
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !statement.importClause || !ts.isStringLiteralLike(statement.moduleSpecifier)) {
+      continue
+    }
+
+    const importTargetPath = resolveJsImportTarget(
+      statement.moduleSpecifier.text,
+      resolvedTargetPath,
+      knownFiles,
+      compilerOptionsCache,
+    )
+    if (!importTargetPath) {
+      continue
+    }
+
+    definition.dependencies.push(importTargetPath)
+    if (statement.importClause.name) {
+      definition.importedBindings.set(statement.importClause.name.text, {
+        importedName: 'default',
+        targetFilePath: importTargetPath,
+      })
+    }
+
+    const namedBindings = statement.importClause.namedBindings
+    if (namedBindings && ts.isNamedImports(namedBindings)) {
+      for (const element of namedBindings.elements) {
+        definition.importedBindings.set(element.name.text, {
+          importedName: element.propertyName?.text ?? element.name.text,
+          targetFilePath: importTargetPath,
+        })
+      }
+    }
+  }
+
+  for (const statement of sourceFile.statements) {
+    const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined
+    const isExported = modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ?? false
+
+    if (isExported) {
+      if (
+        (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement) || ts.isEnumDeclaration(statement)) &&
+        statement.name
+      ) {
+        record(statement.name.text)
+        if (modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)) {
+          record('default', statement.name.text)
+        }
+        continue
+      }
+
+      if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)) {
+        record('default', 'default')
+        continue
+      }
+
+      if (ts.isVariableStatement(statement)) {
+        for (const declaration of statement.declarationList.declarations) {
+          if (ts.isIdentifier(declaration.name)) {
+            record(declaration.name.text)
+          }
+        }
+      }
+    }
+
+    if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
+      const exportExpression = unparenthesizeExpression(statement.expression)
+      if (ts.isIdentifier(exportExpression)) {
+        const importedBinding = definition.importedBindings.get(exportExpression.text)
+        if (importedBinding) {
+          definition.namedReexports.push({
+            exportName: 'default',
+            importedName: importedBinding.importedName,
+            targetFilePath: importedBinding.targetFilePath,
+          })
+        } else {
+          record('default', exportExpression.text)
+        }
+      } else if (
+        ts.isArrowFunction(exportExpression) ||
+        ts.isFunctionExpression(exportExpression) ||
+        ts.isClassExpression(exportExpression)
+      ) {
+        record('default', 'default')
+      }
+    }
+
+    if (!ts.isExportDeclaration(statement)) {
+      continue
+    }
+
+    if (!statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+      for (const element of statement.exportClause.elements) {
+        const localName = element.propertyName?.text ?? element.name.text
+        const importedBinding = definition.importedBindings.get(localName)
+        if (importedBinding) {
+          definition.namedReexports.push({
+            exportName: element.name.text,
+            importedName: importedBinding.importedName,
+            targetFilePath: importedBinding.targetFilePath,
+          })
+          continue
+        }
+
+        record(element.name.text, localName)
+      }
+      continue
+    }
+
+    if (!statement.moduleSpecifier || !ts.isStringLiteralLike(statement.moduleSpecifier)) {
+      continue
+    }
+
+    const reexportTargetPath = resolveJsImportTarget(
+      statement.moduleSpecifier.text,
+      resolvedTargetPath,
+      knownFiles,
+      compilerOptionsCache,
+    )
+    if (!reexportTargetPath) {
+      continue
+    }
+
+    if (!statement.exportClause) {
+      definition.starReexports.push(reexportTargetPath)
+      definition.dependencies.push(reexportTargetPath)
+      continue
+    }
+
+    if (!ts.isNamedExports(statement.exportClause)) {
+      continue
+    }
+
+    definition.dependencies.push(reexportTargetPath)
+    for (const element of statement.exportClause.elements) {
+      definition.namedReexports.push({
+        exportName: element.name.text,
+        importedName: element.propertyName?.text ?? element.name.text,
+        targetFilePath: reexportTargetPath,
+      })
+    }
+  }
+
+  return definition
+}
+
 function collectTopLevelExportedJsBindings(
   filePath: string,
   knownFiles: ReadonlySet<string>,
   cache: Map<string, Map<string, string>>,
+  parsedDefinitions: Map<string, JsExportDefinition>,
   compilerOptionsCache: Map<string, ts.CompilerOptions | null>,
 ): Map<string, string> {
   const resolvedFilePath = resolve(filePath)
@@ -222,189 +403,25 @@ function collectTopLevelExportedJsBindings(
   const definitions = new Map<string, JsExportDefinition>()
   const visitOrder: string[] = []
 
-  const getOrCreateDefinition = (targetFilePath: string): JsExportDefinition => {
+  const visitDefinition = (targetFilePath: string): void => {
     const resolvedTargetPath = resolve(targetFilePath)
-    const existing = definitions.get(resolvedTargetPath)
-    if (existing) {
-      return existing
+    if (definitions.has(resolvedTargetPath)) {
+      return
     }
 
-    const definition: JsExportDefinition = {
-      localBindings: new Map<string, string>(),
-      importedBindings: new Map<string, { importedName: string; targetFilePath: string }>(),
-      namedReexports: [],
-      starReexports: [],
+    let definition = parsedDefinitions.get(resolvedTargetPath)
+    if (!definition) {
+      definition = parseJsExportDefinition(resolvedTargetPath, knownFiles, compilerOptionsCache)
+      parsedDefinitions.set(resolvedTargetPath, definition)
     }
     definitions.set(resolvedTargetPath, definition)
     visitOrder.push(resolvedTargetPath)
-
-    let sourceText: string
-    try {
-      sourceText = readFileSync(resolvedTargetPath, 'utf8')
-    } catch {
-      return definition
+    for (const dependency of definition.dependencies) {
+      visitDefinition(dependency)
     }
-
-    const sourceFile = ts.createSourceFile(
-      resolvedTargetPath,
-      sourceText,
-      ts.ScriptTarget.Latest,
-      true,
-      scriptKindForPath(resolvedTargetPath),
-    )
-    const fileStem = fileStemForPath(resolvedTargetPath)
-    const record = (exportName: string | undefined, targetName: string | undefined = exportName): void => {
-      if (exportName && targetName) {
-        definition.localBindings.set(exportName, _makeId(fileStem, targetName))
-      }
-    }
-
-    for (const statement of sourceFile.statements) {
-      if (!ts.isImportDeclaration(statement) || !statement.importClause || !ts.isStringLiteralLike(statement.moduleSpecifier)) {
-        continue
-      }
-
-      const importTargetPath = resolveJsImportTarget(
-        statement.moduleSpecifier.text,
-        resolvedTargetPath,
-        knownFiles,
-        compilerOptionsCache,
-      )
-      if (!importTargetPath) {
-        continue
-      }
-
-      getOrCreateDefinition(importTargetPath)
-      if (statement.importClause.name) {
-        definition.importedBindings.set(statement.importClause.name.text, {
-          importedName: 'default',
-          targetFilePath: importTargetPath,
-        })
-      }
-
-      const namedBindings = statement.importClause.namedBindings
-      if (namedBindings && ts.isNamedImports(namedBindings)) {
-        for (const element of namedBindings.elements) {
-          definition.importedBindings.set(element.name.text, {
-            importedName: element.propertyName?.text ?? element.name.text,
-            targetFilePath: importTargetPath,
-          })
-        }
-      }
-    }
-
-    for (const statement of sourceFile.statements) {
-      const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined
-      const isExported = modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ?? false
-
-      if (isExported) {
-        if (
-          (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement) || ts.isEnumDeclaration(statement)) &&
-          statement.name
-        ) {
-          record(statement.name.text)
-          if (modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)) {
-            record('default', statement.name.text)
-          }
-          continue
-        }
-
-        if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)) {
-          record('default', 'default')
-          continue
-        }
-
-        if (ts.isVariableStatement(statement)) {
-          for (const declaration of statement.declarationList.declarations) {
-            if (ts.isIdentifier(declaration.name)) {
-              record(declaration.name.text)
-            }
-          }
-        }
-      }
-
-      if (ts.isExportAssignment(statement) && !statement.isExportEquals) {
-        const exportExpression = unparenthesizeExpression(statement.expression)
-        if (ts.isIdentifier(exportExpression)) {
-          const importedBinding = definition.importedBindings.get(exportExpression.text)
-          if (importedBinding) {
-            definition.namedReexports.push({
-              exportName: 'default',
-              importedName: importedBinding.importedName,
-              targetFilePath: importedBinding.targetFilePath,
-            })
-          } else {
-            record('default', exportExpression.text)
-          }
-        } else if (
-          ts.isArrowFunction(exportExpression) ||
-          ts.isFunctionExpression(exportExpression) ||
-          ts.isClassExpression(exportExpression)
-        ) {
-          record('default', 'default')
-        }
-      }
-
-      if (!ts.isExportDeclaration(statement)) {
-        continue
-      }
-
-      if (!statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
-        for (const element of statement.exportClause.elements) {
-          const localName = element.propertyName?.text ?? element.name.text
-          const importedBinding = definition.importedBindings.get(localName)
-          if (importedBinding) {
-            definition.namedReexports.push({
-              exportName: element.name.text,
-              importedName: importedBinding.importedName,
-              targetFilePath: importedBinding.targetFilePath,
-            })
-            continue
-          }
-
-          record(element.name.text, localName)
-        }
-        continue
-      }
-
-      if (!statement.moduleSpecifier || !ts.isStringLiteralLike(statement.moduleSpecifier)) {
-        continue
-      }
-
-      const reexportTargetPath = resolveJsImportTarget(
-        statement.moduleSpecifier.text,
-        resolvedTargetPath,
-        knownFiles,
-        compilerOptionsCache,
-      )
-      if (!reexportTargetPath) {
-        continue
-      }
-
-      if (!statement.exportClause) {
-        definition.starReexports.push(reexportTargetPath)
-        getOrCreateDefinition(reexportTargetPath)
-        continue
-      }
-
-      if (!ts.isNamedExports(statement.exportClause)) {
-        continue
-      }
-
-      getOrCreateDefinition(reexportTargetPath)
-      for (const element of statement.exportClause.elements) {
-        definition.namedReexports.push({
-          exportName: element.name.text,
-          importedName: element.propertyName?.text ?? element.name.text,
-          targetFilePath: reexportTargetPath,
-        })
-      }
-    }
-
-    return definition
   }
 
-  getOrCreateDefinition(resolvedFilePath)
+  visitDefinition(resolvedFilePath)
   const resolvedBindings = new Map<string, Map<string, string>>()
   for (const definitionPath of visitOrder) {
     const cachedBindings = cache.get(definitionPath)
@@ -1710,6 +1727,7 @@ export function resolveCrossFileRelativeJsImports(
   const nodes = [...extraction.nodes]
   const seenNodeIds = new Set(nodes.map((node) => node.id))
   const exportedBindingsByFile = new Map<string, Map<string, string>>()
+  const parsedDefinitions = new Map<string, JsExportDefinition>()
 
   const edges = [...extraction.edges]
   const existingEdges = new Set(edges.map((edge) => `${edge.source}|${edge.target}|${edge.relation}`))
@@ -1717,7 +1735,7 @@ export function resolveCrossFileRelativeJsImports(
   for (const filePath of knownFiles) {
     exportedBindingsByFile.set(
       filePath,
-      collectTopLevelExportedJsBindings(filePath, knownFiles, exportedBindingsByFile, compilerOptionsCache),
+      collectTopLevelExportedJsBindings(filePath, knownFiles, exportedBindingsByFile, parsedDefinitions, compilerOptionsCache),
     )
   }
 
