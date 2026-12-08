@@ -305,10 +305,20 @@ export function cohesionScore(graph: KnowledgeGraph, communityNodes: string[]): 
 
   const communitySet = new Set(communityNodes)
   const actualEdges = new Set<string>()
-  for (const source of communitySet) {
-    for (const target of graph.successors(source)) {
-      if (communitySet.has(target)) {
+  if (communityNodes.some((nodeId) => nodeId.includes('\u0000'))) {
+    // The graph joins ids with U+0000 to key an edge, so these ids can make two edges share a key.
+    // successors() then still lists the edge that was replaced. Score the stored edges instead.
+    for (const [source, target] of graph.edgeEntries()) {
+      if (communitySet.has(source) && communitySet.has(target)) {
         actualEdges.add(edgeKey(source, target))
+      }
+    }
+  } else {
+    for (const source of communitySet) {
+      for (const target of graph.successors(source)) {
+        if (communitySet.has(target)) {
+          actualEdges.add(edgeKey(source, target))
+        }
       }
     }
   }

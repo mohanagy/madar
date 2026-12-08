@@ -109,6 +109,17 @@ describe('cluster', () => {
     expect(cohesionScore(graph, ['a', 'b', 'c'])).toBe(0.33)
   })
 
+  it('scores stored edges when a U+0000 id makes two edges share a graph key', () => {
+    const graph = new KnowledgeGraph()
+    const edge = { relation: 'calls', confidence: 'EXTRACTED', source_file: 'nul.py', weight: 1.0 }
+    graph.addEdge('a', 'b\u0000c', edge)
+    graph.addEdge('a\u0000b', 'c', edge)
+
+    expect(graph.numberOfEdges()).toBe(1)
+    expect(cohesionScore(graph, ['a', 'b\u0000c'])).toBe(0)
+    expect(cohesionScore(graph, ['a\u0000b', 'c'])).toBe(1)
+  })
+
   it('keeps cohesion scores in range', () => {
     const graph = makeGraph()
     const communities = cluster(graph)
