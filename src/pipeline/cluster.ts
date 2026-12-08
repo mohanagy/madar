@@ -305,9 +305,11 @@ export function cohesionScore(graph: KnowledgeGraph, communityNodes: string[]): 
 
   const communitySet = new Set(communityNodes)
   const actualEdges = new Set<string>()
-  for (const [source, target] of graph.edgeEntries()) {
-    if (communitySet.has(source) && communitySet.has(target)) {
-      actualEdges.add(edgeKey(source, target))
+  for (const source of communitySet) {
+    for (const target of graph.successors(source)) {
+      if (communitySet.has(target)) {
+        actualEdges.add(edgeKey(source, target))
+      }
     }
   }
 
