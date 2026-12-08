@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:838e2d08-9132-44e8-91d4-f169f9066cb7",
+  "serialNumber": "urn:uuid:5d84b24b-dde1-4ae6-9a34-a4a35a8afde7",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-10-21T16:04:48.094Z",
+    "timestamp": "2026-12-08T17:21:11.134Z",
     "lifecycles": [
       {
         "phase": "build"
@@ -15,18 +15,18 @@
       {
         "vendor": "npm",
         "name": "cli",
-        "version": "11.12.1"
+        "version": "12.0.2"
       }
     ],
     "component": {
-      "bom-ref": "@lubab/madar@0.32.3",
+      "bom-ref": "@lubab/madar@0.33.1",
       "type": "library",
       "name": "@lubab/madar",
-      "version": "0.32.3",
+      "version": "0.33.1",
       "scope": "required",
       "author": "mohanagy",
-      "description": "Stop AI coding agents from rediscovering large TypeScript/Node repos. Madar compiles task-aware local context packs from what runs for this task.",
-      "purl": "pkg:npm/%40lubab/madar@0.32.3",
+      "description": "Local source lookup and static graph context for JavaScript, TypeScript, and Node.js coding agents.",
+      "purl": "pkg:npm/%40lubab/madar@0.33.1",
       "properties": [],
       "externalReferences": [
         {
@@ -1427,14 +1427,14 @@
       ]
     },
     {
-      "bom-ref": "fast-uri@3.1.8",
+      "bom-ref": "fast-uri@3.1.9",
       "type": "library",
       "name": "fast-uri",
-      "version": "3.1.8",
+      "version": "3.1.9",
       "scope": "required",
       "author": "Vincent Le Goff <vince.legoff@gmail.com> (https://github.com/zekth)",
       "description": "Dependency-free RFC 3986 URI toolbox",
-      "purl": "pkg:npm/fast-uri@3.1.8",
+      "purl": "pkg:npm/fast-uri@3.1.9",
       "properties": [
         {
           "name": "cdx:npm:package:development",
@@ -1444,7 +1444,7 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.8.tgz"
+          "url": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz"
         },
         {
           "type": "vcs",
@@ -1462,7 +1462,7 @@
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "19932d6544cd4693952040a85f02cd652e7150613e99535b4c1f21ffb4708764c559c05088fcd3832662d39045f543192a42c9bfc5c14494e553bce0f3e65f32"
+          "content": "852ff45addd86b4e37a0a5ecd2c231acca4a4084d784c2c8ad500a2978b8828cc60bdbfb6115959d7219ce334f4ced3633d05dc4b096a8ad7245780dce257225"
         }
       ],
       "licenses": [
@@ -3008,7 +3008,7 @@
   ],
   "dependencies": [
     {
-      "ref": "@lubab/madar@0.32.3",
+      "ref": "@lubab/madar@0.33.1",
       "dependsOn": [
         "@vscode/tree-sitter-wasm@0.3.1",
         "fflate@0.8.3",
@@ -3142,7 +3142,7 @@
       "ref": "ajv@8.20.0",
       "dependsOn": [
         "fast-deep-equal@3.1.3",
-        "fast-uri@3.1.8",
+        "fast-uri@3.1.9",
         "json-schema-traverse@1.0.0",
         "require-from-string@2.0.2"
       ]
@@ -3203,7 +3203,7 @@
       "dependsOn": []
     },
     {
-      "ref": "fast-uri@3.1.8",
+      "ref": "fast-uri@3.1.9",
       "dependsOn": []
     },
     {

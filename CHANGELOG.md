@@ -4,6 +4,13 @@ All notable changes to the TypeScript package will be documented in this file.
 
 ## [Unreleased]
 
+## [0.33.1] - 2026-12-08
+
+### Performance
+
+- Reduce repeated graph-edge scans when scoring communities while preserving cohesion scores ([#788](https://github.com/mohanagy/madar/pull/788)). Thanks @beenchangseo.
+- Reuse parsed JavaScript and TypeScript export definitions during cross-file import resolution, preserving graph output ([#789](https://github.com/mohanagy/madar/pull/789)). Thanks @beenchangseo.
+
 ## [0.33.0] - 2026-10-29
 
 ### Source retrieval and recovery
