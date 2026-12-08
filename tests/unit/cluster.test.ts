@@ -86,6 +86,29 @@ describe('cluster', () => {
     expect(cohesionScore(graph, ['a', 'b', 'c'])).toBe(0)
   })
 
+  it('scores only the edges that stay inside the community', () => {
+    const graph = new KnowledgeGraph()
+    for (const nodeId of ['a', 'b', 'c', 'd', 'outside']) {
+      graph.addNode(nodeId, { label: nodeId, file_type: 'code', source_file: 'partial.py' })
+    }
+    for (const [source, target] of [['a', 'b'], ['b', 'c'], ['c', 'outside'], ['d', 'outside']] as const) {
+      graph.addEdge(source, target, { relation: 'calls', confidence: 'EXTRACTED', source_file: 'partial.py', weight: 1.0 })
+    }
+
+    expect(cohesionScore(graph, ['a', 'b', 'c', 'd'])).toBe(0.33)
+  })
+
+  it('scores a reciprocal directed pair as one connection', () => {
+    const graph = new KnowledgeGraph({ directed: true })
+    for (const nodeId of ['a', 'b', 'c']) {
+      graph.addNode(nodeId, { label: nodeId, file_type: 'code', source_file: 'reciprocal.py' })
+    }
+    graph.addEdge('a', 'b', { relation: 'calls', confidence: 'EXTRACTED', source_file: 'reciprocal.py', weight: 1.0 })
+    graph.addEdge('b', 'a', { relation: 'calls', confidence: 'EXTRACTED', source_file: 'reciprocal.py', weight: 1.0 })
+
+    expect(cohesionScore(graph, ['a', 'b', 'c'])).toBe(0.33)
+  })
+
   it('keeps cohesion scores in range', () => {
     const graph = makeGraph()
     const communities = cluster(graph)
