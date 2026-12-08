@@ -242,6 +242,13 @@ Thanks to everyone shaping Madar. The list below is regenerated automatically on
                 </a>
             </td>
             <td align="center">
+                <a href="https://github.com/beenchangseo">
+                    <img src="https://avatars.githubusercontent.com/u/98647896?v=4" width="80;" alt="beenchangseo"/>
+                    <br />
+                    <sub><b>beenchangseo</b></sub>
+                </a>
+            </td>
+            <td align="center">
                 <a href="https://github.com/qorexdevs">
                     <img src="https://avatars.githubusercontent.com/u/277760369?v=4" width="80;" alt="qorexdevs"/>
                     <br />
