@@ -186,9 +186,9 @@ Read the [benchmark suite and all dated receipts](https://github.com/mohanagy/ma
 
 ## Current Release
 
-Current version: `0.33.0`.
+Current version: `0.33.1`.
 
-See the [0.33.0 changelog](https://github.com/mohanagy/madar/blob/main/CHANGELOG.md#0330---2026-10-29).
+See the [0.33.1 changelog](https://github.com/mohanagy/madar/blob/main/CHANGELOG.md#0331---2026-12-08).
 
 ## Documentation
 

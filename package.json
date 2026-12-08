@@ -1,6 +1,6 @@
 {
     "name": "@lubab/madar",
-    "version": "0.33.0",
+    "version": "0.33.1",
     "mcpName": "io.github.mohanagy/madar",
     "description": "Local source lookup and static graph context for JavaScript, TypeScript, and Node.js coding agents.",
     "license": "MIT",
